@@ -15,6 +15,7 @@ let platforms = [];
 let gameState = 'lobby'; // 'lobby', 'countdown', 'playing'
 let currentCountdown = 0;
 let currentRoundNum = 1;
+let loopRunning = false; // guards against starting duplicate render loops
 
 const keys = { w: false, a: false, s: false, d: false, ' ': false };
 
@@ -49,7 +50,15 @@ socket.on('countdownState', (data) => {
     lobbyUI.style.display = 'none';
     canvas.style.display = 'block';
 
-    requestAnimationFrame(gameLoop);
+    // countdownState fires once per second (3, 2, 1) and again every new
+    // round — only ever start the render/input loop once, or these would
+    // stack into more and more parallel loops each round, each spamming
+    // its own playerAction packets. That compounding was the real source
+    // of the lag that got worse the longer a match went on.
+    if (!loopRunning) {
+        loopRunning = true;
+        requestAnimationFrame(gameLoop);
+    }
 });
 
 socket.on('startGame', (data) => {

@@ -14,8 +14,9 @@ const WORLD = { width: 800, height: 500 };
 // --- PHYSICS & GAME SETTINGS ---
 const PHYSICS_CONFIG = {
     gravity: 1800,
-    jumpForce: -650,
+    jumpForce: -780,
     jumpCutoff: 0.4,
+    dropThroughTime: 0.25,
     moveAccel: 2500,
     maxRunSpeed: 350,
     maxFallSpeed: 1000,
@@ -93,6 +94,7 @@ io.on('connection', (socket) => {
         isJumping: false,
         coyoteTimer: 0,
         jumpBufferTimer: 0,
+        dropThroughTimer: 0,
 
         punching: false,
         punchCooldown: 0,
@@ -291,10 +293,22 @@ setInterval(() => {
         if (p.x > WORLD.width - STICKMAN.width / 2) { p.x = WORLD.width - STICKMAN.width / 2; p.vx = 0; }
 
         // 5. Vertical position & collisions
+        // Holding S/down while grounded drops you through any platform that
+        // isn't the solid floor (h === 40), so you can bail out of — or
+        // chase someone off — a platform instead of it being campable.
+        if (p.keys.down && p.grounded && p.dropThroughTimer <= 0) {
+            p.dropThroughTimer = PHYSICS_CONFIG.dropThroughTime;
+            p.grounded = false;
+        }
+        if (p.dropThroughTimer > 0) p.dropThroughTimer -= dt;
+
         p.y += p.vy * dt;
         p.grounded = false;
 
         for (let plat of platforms) {
+            const solid = plat.h >= 40;
+            if (!solid && p.dropThroughTimer > 0) continue;
+
             if (p.x + (STICKMAN.width / 2) > plat.x && p.x - (STICKMAN.width / 2) < plat.x + plat.w) {
                 if (p.vy >= 0 && p.prevY <= plat.y && p.y >= plat.y) {
                     p.y = plat.y;
@@ -343,15 +357,20 @@ setInterval(() => {
             });
         } else if (p.keys.punch && !p.weapon && p.punchCooldown <= 0) {
             p.punching = true;
-            p.punchCooldown = 0.4;
-            const reach = 46;
-            const hitX1 = p.facing > 0 ? p.x : p.x - reach;
-            const hitX2 = p.facing > 0 ? p.x + reach : p.x;
+            p.punchCooldown = 0.35;
+            // Generous box: reaches well out in front, but also covers a
+            // chunk of space behind/around you so point-blank / "inside
+            // each other" situations still land — direction only decides
+            // knockback, not whether the hit counts.
+            const forwardReach = 62;
+            const backReach = 26;
+            const hitX1 = p.facing > 0 ? p.x - backReach : p.x - forwardReach;
+            const hitX2 = p.facing > 0 ? p.x + forwardReach : p.x + backReach;
             for (let otherId in players) {
                 if (otherId !== id && players[otherId].isAlive) {
                     let target = players[otherId];
-                    const withinX = target.x > hitX1 - 12 && target.x < hitX2 + 12;
-                    const withinY = target.y > p.y - STICKMAN.height - 15 && target.y < p.y + 15;
+                    const withinX = target.x > hitX1 && target.x < hitX2;
+                    const withinY = target.y > p.y - STICKMAN.height - 20 && target.y < p.y + 20;
                     if (withinX && withinY) {
                         target.damage += 15;
                         let kx = 300 + (target.damage * 4);
@@ -423,15 +442,27 @@ setInterval(() => {
                 p.isAlive = true; p.damage = 0; p.vx = 0; p.vy = 0;
                 p.x = 200 + (idx * 150); p.y = 100;
                 p.weapon = null; p.gunCooldown = 0; p.punchCooldown = 0;
-                p.jumpBufferTimer = 0; p.coyoteTimer = 0;
+                p.jumpBufferTimer = 0; p.coyoteTimer = 0; p.dropThroughTimer = 0;
             });
 
             startCountdown();
         }
     }
 
+    // Only send what the client actually renders — cuts the per-tick
+    // payload size noticeably (no keys/rawKeys/timers/prevX/prevY).
+    const slimPlayers = {};
+    for (let id in players) {
+        const p = players[id];
+        slimPlayers[id] = {
+            x: p.x, y: p.y, vx: p.vx, color: p.color, facing: p.facing,
+            isAlive: p.isAlive, score: p.score, damage: p.damage,
+            grounded: p.grounded, punching: p.punching, weapon: p.weapon
+        };
+    }
+
     io.emit('updatePositions', {
-        players,
+        players: slimPlayers,
         projectiles,
         weaponPickups,
         lavaY: currentRound.lavaEnabled ? currentRound.lavaY : null
