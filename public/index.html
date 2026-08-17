@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stick Brawler</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="lobby-ui">
+        <h1>Stick Brawler Lobby</h1>
+        <div id="player-list"></div>
+        <button id="ready-btn">Ready Up</button>
+        <button id="start-game-btn" style="display: none; background-color: #ff9900;">Start Game</button>
+    </div>
+
+    <canvas id="game-canvas" width="800" height="500" style="display: none;"></canvas>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="game.js"></script>
+</body>
+</html>
